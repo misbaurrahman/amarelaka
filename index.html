@@ -1148,6 +1148,63 @@ color: var(--ink); place-items: center; cursor: pointer;
       .nav, .ambient-shapes { display: none !important; }
       body { background: #fff; }
     }
+  
+    /* Clickable Post Cards & Engagement Bar (Like / Appreciate / Comment) */
+    .card { cursor: pointer; transition: transform 220ms var(--ease), box-shadow 220ms var(--ease), border-color 220ms var(--ease); }
+    .card:hover { transform: translateY(-3px); border-color: rgba(0, 106, 78, 0.28); box-shadow: 0 20px 44px -18px rgba(0, 62, 45, 0.22); }
+    .card__actions {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      padding-top: 10px; border-top: 1px solid rgba(0, 106, 78, 0.1);
+    }
+    .react-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 34px; padding: 0 11px; border-radius: var(--r-pill);
+      border: 1px solid rgba(0, 106, 78, 0.16);
+      background: rgba(255, 255, 255, 0.85);
+      color: var(--ink-soft); font-family: inherit; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 180ms var(--ease);
+    }
+    .react-btn svg { width: 15px; height: 15px; flex: none; }
+    .react-btn:hover { border-color: var(--accent); color: var(--accent-deep); transform: translateY(-1px); background: #fff; }
+    .react-btn--like[aria-pressed="true"] {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border-color: transparent; color: #fff;
+      box-shadow: 0 6px 16px -4px rgba(0, 106, 78, 0.45);
+    }
+    .react-btn--like[aria-pressed="true"] svg { fill: currentColor; }
+    .detail-meta-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+      margin: 14px 0 16px;
+    }
+    .detail-meta-item {
+      padding: 10px 12px; border-radius: 12px;
+      background: rgba(0, 106, 78, 0.06); border: 1px solid rgba(0, 106, 78, 0.12);
+      font-size: 13.5px;
+    }
+    .detail-meta-item span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+    .detail-meta-item strong { color: var(--ink); font-weight: 700; }
+    .detail-official-reply {
+      margin: 14px 0; padding: 12px 14px; border-radius: 14px;
+      background: rgba(0, 106, 78, 0.1); border-left: 4px solid var(--accent);
+      font-size: 14px; color: var(--ink);
+    }
+    .detail-actions {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 12px 0 16px; border-top: 1px solid rgba(0, 106, 78, 0.12);
+      border-bottom: 1px solid rgba(0, 106, 78, 0.12); margin-bottom: 16px;
+    }
+    .detail-close-x {
+      width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(0, 106, 78, 0.16);
+      background: rgba(255, 255, 255, 0.9); color: var(--ink); font-size: 18px;
+      display: grid; place-items: center; cursor: pointer; flex: none;
+    }
+    .detail-close-x:hover { background: var(--bd-red); color: #fff; border-color: var(--bd-red); }
+    @media (max-width: 640px) {
+      .detail-meta-grid { grid-template-columns: 1fr; }
+      .card__actions { gap: 5px; }
+      .react-btn, .vote-btn { height: 32px; padding: 0 10px; font-size: 12.5px; }
+    }
+
   </style>
 </head>
 <body>
@@ -1941,6 +1998,10 @@ color: var(--ink); place-items: center; cursor: pointer;
     let settings = Object.assign({ allowPost: true, autoVerify: false, noticeOn: false, noticeText: "", cloudApiUrl: "" }, safeParse(SETTINGS_KEY, {}));
     let issues = (safeParse(STORAGE_KEY, null) || SEED_ISSUES).map(i => ({ approved: true, ...i }));
     let userVotes = new Set(safeParse(VOTES_KEY, []));
+    const LIKES_KEY = "amar_elaka_user_likes_v1";
+    let userLikes = new Set(safeParse(LIKES_KEY, []));
+    const getLikes = item => typeof item.likes === "number" ? item.likes : Math.max(4, Math.round((item.votes || 1) * 0.35));
+    let activeDetailId = null;
     const getApiUrl = () => (CLOUD_API_URL || settings.cloudApiUrl || "").trim();
     const getPublicIssues = () => issues.filter(i => i.approved !== false);
 
@@ -1980,9 +2041,25 @@ color: var(--ink); place-items: center; cursor: pointer;
       safeSave(STORAGE_KEY, issues);
       safeSave(VOTES_KEY, [...userVotes]);
       const api = getApiUrl();
-      if (api) fetch(api, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ action: "update", item }) }).catch(() => {});
+      if (api) fetch(api, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ action: "interact", item }) }).catch(() => {});
       renderHeroWidget();
       renderFeed();
+      if (activeDetailId === id && document.getElementById("detailDrawer").classList.contains("is-open")) openDetail(id);
+    }
+
+    function toggleLike(id) {
+      const item = issues.find(i => i.id === id);
+      if (!item) return;
+      if (typeof item.likes !== "number") item.likes = getLikes(item);
+      if (userLikes.has(id)) { userLikes.delete(id); item.likes = Math.max(0, item.likes - 1); }
+      else { userLikes.add(id); item.likes += 1; }
+      safeSave(STORAGE_KEY, issues);
+      safeSave(LIKES_KEY, [...userLikes]);
+      const api = getApiUrl();
+      if (api) fetch(api, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ action: "interact", item }) }).catch(() => {});
+      renderHeroWidget();
+      renderFeed();
+      if (activeDetailId === id && document.getElementById("detailDrawer").classList.contains("is-open")) openDetail(id);
     }
 
     function renderHeroWidget() {
@@ -1999,26 +2076,42 @@ color: var(--ink); place-items: center; cursor: pointer;
       const pub = getPublicIssues();
       const top = pub.filter(i => i.division === state.heroDiv).sort((a, b) => b.votes - a.votes)[0] || pub[0] || SEED_ISSUES[0];
       const voted = userVotes.has(top.id);
+      const liked = userLikes.has(top.id);
+      const likeCount = getLikes(top);
+      const commentCount = (top.comments || []).length;
       const card = document.getElementById("heroLiveCard");
       card.innerHTML = `
         <div class="hero-live-meta">
           <span>${esc(top.district)} · ${esc(top.area)}</span>
           <span class="mono">#${esc(top.id)}</span>
         </div>
-        <div class="hero-live-title">${esc(top.title)}</div>
+        <div class="hero-live-title" id="heroLiveOpen" style="cursor:pointer;" title="বিস্তারিত দেখুন">${esc(top.title)}</div>
         <div class="hero-live-dept">${esc(top.department)}</div>
-        <div class="hero-live-foot">
-          <button type="button" class="text-btn" id="heroFilterDivLink">
-            <span>${esc(state.heroDiv)}-এর সব অভিযোগ</span>
-            <svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h8.5"/><path d="M6.5 2.5 10 6l-3.5 3.5"/></svg>
-          </button>
+        <div class="hero-live-foot" style="gap:8px; flex-wrap:wrap;">
           <button type="button" class="vote-btn" id="heroVoteBtn" aria-pressed="${voted}">
             <span>আমিও ভুক্তভোগী</span>
             <span class="mono">${toBn(top.votes)}</span>
           </button>
+          <button type="button" class="react-btn react-btn--like" id="heroLikeBtn" aria-pressed="${liked}" title="সমর্থন / লাইক">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
+            <span>সমর্থন</span>
+            <span class="mono">${toBn(likeCount)}</span>
+          </button>
+          <button type="button" class="react-btn" id="heroCommentBtn" title="মন্তব্য করুন">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>মন্তব্য</span>
+            <span class="mono">${toBn(commentCount)}</span>
+          </button>
+          <button type="button" class="text-btn" id="heroFilterDivLink" style="margin-left:auto;">
+            <span>${esc(state.heroDiv)}-এর সব</span>
+            <svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h8.5"/><path d="M6.5 2.5 10 6l-3.5 3.5"/></svg>
+          </button>
         </div>
       `;
+      document.getElementById("heroLiveOpen").addEventListener("click", () => openDetail(top.id));
       document.getElementById("heroVoteBtn").addEventListener("click", () => toggleVote(top.id));
+      document.getElementById("heroLikeBtn").addEventListener("click", () => toggleLike(top.id));
+      document.getElementById("heroCommentBtn").addEventListener("click", () => openDetail(top.id, true));
       document.getElementById("heroFilterDivLink").addEventListener("click", () => {
         applyDivision(state.heroDiv);
         document.getElementById("issues").scrollIntoView({ behavior: "smooth" });
@@ -2089,11 +2182,14 @@ color: var(--ink); place-items: center; cursor: pointer;
 
       grid.innerHTML = list.map(item => {
         const voted = userVotes.has(item.id);
+        const liked = userLikes.has(item.id);
+        const likeCount = getLikes(item);
+        const commentCount = (item.comments || []).length;
         const mediaHtml = item.image
           ? `<div class="card__media"><img src="${esc(item.image)}" alt="${esc(item.title)}" loading="lazy" /></div>`
           : `<div class="card__media">${getProblemVector(item.category)}</div>`;
         return `
-          <article class="card">
+          <article class="card" data-card-open="${esc(item.id)}" tabindex="0" role="button" aria-label="${esc(item.title)} — বিস্তারিত দেখুন">
             <div style="display:grid; gap:12px;">
               <div class="card__top">
                 <span>${esc(item.district)} · ${esc(item.date)}</span>
@@ -2102,21 +2198,32 @@ color: var(--ink); place-items: center; cursor: pointer;
                 </span>
               </div>
               ${mediaHtml}
-              <h3 class="card__title" data-open="${esc(item.id)}">${esc(item.title)}</h3>
+              <h3 class="card__title">${esc(item.title)}</h3>
               <p class="card__body">${esc(item.description)}</p>
               <div class="card__meta">
                 <span>${esc(item.area)}</span>
                 <span class="card__dept">${esc(item.department)}</span>
               </div>
             </div>
-            <div class="card__foot">
-              <span>${esc(item.reporter)}</span>
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                ${!SEED_IDS.has(item.id) ? `<button type="button" class="delete-btn" data-del="${esc(item.id)}">মুছুন</button>` : ""}
-                <button type="button" class="text-btn" data-open="${esc(item.id)}">বিস্তারিত</button>
+            <div class="card__foot" style="display:grid; gap:10px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; color:var(--muted);">
+                <span>প্রতিবেদক: ${esc(item.reporter)}</span>
+                ${!SEED_IDS.has(item.id) ? `<button type="button" class="delete-btn" data-del="${esc(item.id)}">মুছুন</button>` : `<span style="color:var(--accent-deep); font-weight:600;">বিস্তারিত দেখুন →</span>`}
+              </div>
+              <div class="card__actions">
                 <button type="button" class="vote-btn" data-vote="${esc(item.id)}" aria-pressed="${voted}">
-                  <span>ভুক্তভোগী</span>
+                  <span>আমিও ভুক্তভোগী</span>
                   <span class="mono">${toBn(item.votes)}</span>
+                </button>
+                <button type="button" class="react-btn react-btn--like" data-like="${esc(item.id)}" aria-pressed="${liked}" title="সমর্থন / লাইক">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
+                  <span>সমর্থন</span>
+                  <span class="mono">${toBn(likeCount)}</span>
+                </button>
+                <button type="button" class="react-btn" data-comment="${esc(item.id)}" title="মন্তব্য করুন">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  <span>মন্তব্য</span>
+                  <span class="mono">${toBn(commentCount)}</span>
                 </button>
               </div>
             </div>
@@ -2124,9 +2231,19 @@ color: var(--ink); place-items: center; cursor: pointer;
         `;
       }).join("");
 
-      grid.querySelectorAll("[data-vote]").forEach(b => b.addEventListener("click", () => toggleVote(b.dataset.vote)));
-      grid.querySelectorAll("[data-open]").forEach(el => el.addEventListener("click", () => openDetail(el.dataset.open)));
-      grid.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", () => deleteIssue(b.dataset.del)));
+      grid.querySelectorAll("[data-card-open]").forEach(card => {
+        card.addEventListener("click", () => openDetail(card.dataset.cardOpen));
+        card.addEventListener("keydown", e => {
+          if (e.target === card && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            openDetail(card.dataset.cardOpen);
+          }
+        });
+      });
+      grid.querySelectorAll("[data-vote]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); toggleVote(b.dataset.vote); }));
+      grid.querySelectorAll("[data-like]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); toggleLike(b.dataset.like); }));
+      grid.querySelectorAll("[data-comment]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); openDetail(b.dataset.comment, true); }));
+      grid.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); deleteIssue(b.dataset.del); }));
     }
 
     function renderDivisionRows() {
@@ -2155,59 +2272,121 @@ color: var(--ink); place-items: center; cursor: pointer;
       renderFeed();
     }
 
-    function openDetail(id) {
+    function closeDetail() {
+      activeDetailId = null;
+      document.getElementById("detailDrawer").classList.remove("is-open");
+      document.body.style.overflow = "";
+    }
+
+    function openDetail(id, focusComment = false) {
       const item = issues.find(i => i.id === id);
       if (!item) return;
+      activeDetailId = id;
+      const voted = userVotes.has(item.id);
+      const liked = userLikes.has(item.id);
+      const likeCount = getLikes(item);
+      const catObj = CATEGORIES.find(c => c.id === item.category);
+      const catLabel = catObj ? catObj.label : item.category;
+      const comments = item.comments || [];
       const box = document.getElementById("detailBox");
       box.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:14px; margin-bottom:14px;">
-          <div>
-            <div class="mono muted" style="font-size:12.5px;">#${esc(item.id)} · ${esc(item.district)}</div>
-            <h3 style="margin-top:4px;">${esc(item.title)}</h3>
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px;">
+          <div style="display:grid; gap:6px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="status-pill" data-status="${esc(item.status)}">
+                <span class="status-dot"></span>${esc(STATUS_LABEL[item.status] || STATUS_LABEL.reported)}
+              </span>
+              <span class="mono muted" style="font-size:12.5px;">#${esc(item.id)} · ${esc(catLabel)} · ${esc(item.date)}</span>
+            </div>
+            <h3 style="margin:0; font-size:clamp(19px, 2.4vw, 23px); line-height:1.35;">${esc(item.title)}</h3>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex:none;">
             ${!SEED_IDS.has(item.id) ? `<button type="button" class="delete-btn" id="drawerDeleteBtn">মুছুন</button>` : ""}
-            <button type="button" class="btn btn--secondary" id="closeDetailBtn" style="height:36px; padding:0 14px;">বন্ধ</button>
+            <button type="button" class="detail-close-x" id="closeDetailBtn" aria-label="বন্ধ করুন">✕</button>
           </div>
         </div>
-        <div class="card__media" style="margin-bottom:14px;">
-          ${item.image ? `<img src="${esc(item.image)}" alt="${esc(item.title)}" />` : getProblemVector(item.category)}
+        <div class="card__media" style="margin-bottom:14px; border-radius:16px; overflow:hidden;">
+          ${item.image ? `<img src="${esc(item.image)}" alt="${esc(item.title)}" style="width:100%; max-height:340px; object-fit:cover;" />` : getProblemVector(item.category)}
         </div>
-        <p style="margin-bottom:12px; color:var(--ink-soft);">${esc(item.description)}</p>
-        <div class="card__meta" style="margin-bottom:18px;">
-          <span>${esc(item.division)} › ${esc(item.district)} (${esc(item.area)})</span>
-          <span class="card__dept">${esc(item.department)}</span>
+        <p style="margin:0 0 12px; color:var(--ink-soft); font-size:15.5px; line-height:1.7;">${esc(item.description)}</p>
+        <div class="detail-meta-grid">
+          <div class="detail-meta-item"><span>বিভাগ ও জেলা</span><strong>${esc(item.division)} › ${esc(item.district)}</strong></div>
+          <div class="detail-meta-item"><span>এলাকা / ওয়ার্ড</span><strong>${esc(item.area)}</strong></div>
+          <div class="detail-meta-item"><span>সংশ্লিষ্ট সরকারি দপ্তর</span><strong>${esc(item.department)}</strong></div>
+          <div class="detail-meta-item"><span>প্রতিবেদক</span><strong>${esc(item.reporter)}</strong></div>
         </div>
-        <div style="border-top:1px solid var(--glass-border-subtle); padding-top:16px;">
-          <h4 style="margin-bottom:10px; font-weight:600;">নাগরিক মতামত (${toBn((item.comments || []).length)})</h4>
+        ${item.officialReply ? `<div class="detail-official-reply"><strong>দাপ্তরিক / অ্যাডমিন বার্তা:</strong><div style="margin-top:4px;">${esc(item.officialReply)}</div></div>` : ""}
+        <div class="detail-actions">
+          <button type="button" class="vote-btn" id="detailVoteBtn" aria-pressed="${voted}">
+            <span>আমিও ভুক্তভোগী</span>
+            <span class="mono">${toBn(item.votes)}</span>
+          </button>
+          <button type="button" class="react-btn react-btn--like" id="detailLikeBtn" aria-pressed="${liked}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
+            <span>সমর্থন / লাইক</span>
+            <span class="mono">${toBn(likeCount)}</span>
+          </button>
+          <button type="button" class="react-btn" id="detailShareBtn" style="margin-left:auto;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span id="detailShareLabel">শেয়ার</span>
+          </button>
+        </div>
+        <div>
+          <h4 style="margin:0 0 10px; font-weight:700; font-size:16px;">নাগরিক মতামত (${toBn(comments.length)})</h4>
           <div style="display:grid; gap:8px; margin-bottom:14px;">
-            ${(item.comments && item.comments.length) ? item.comments.map(c => `
-              <div style="padding:10px 12px; background:rgba(0, 106, 78,0.07); border-radius:10px; font-size:14px;">
-                <strong>${esc(c.author)}:</strong> ${esc(c.text)}
+            ${comments.length ? comments.map(c => `
+              <div style="padding:10px 13px; background:rgba(0, 106, 78, 0.07); border:1px solid rgba(0, 106, 78, 0.12); border-radius:12px; font-size:14.5px; line-height:1.55;">
+                <strong style="color:var(--accent-deep);">${esc(c.author)}:</strong> ${esc(c.text)}
               </div>
-            `).join("") : '<p class="muted" style="font-size:14px;">এখনো কোনো মন্তব্য নেই।</p>'}
+            `).join("") : '<p class="muted" style="font-size:14px; margin:0;">এখনো কোনো মন্তব্য নেই — প্রথম মন্তব্যটি আপনিই করুন।</p>'}
           </div>
-          <form id="commentForm" style="display:flex; gap:8px;">
-            <input type="text" id="commentInput" class="control" required placeholder="মতামত লিখুন..." aria-label="মতামত" />
-            <button type="submit" class="btn btn--primary" style="height:44px;">যুক্ত করুন</button>
+          <form id="commentForm" style="display:grid; gap:8px;">
+            <input type="text" id="commentAuthor" class="control" placeholder="আপনার নাম (ঐচ্ছিক)" aria-label="আপনার নাম" />
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <input type="text" id="commentInput" class="control" style="flex:1; min-width:200px;" required placeholder="আপনার মতামত বা অভিজ্ঞতা লিখুন..." aria-label="মতামত" />
+              <button type="submit" class="btn btn--primary" style="height:44px; padding:0 18px;">পোস্ট করুন</button>
+            </div>
           </form>
         </div>
       `;
-      document.getElementById("closeDetailBtn").addEventListener("click", () => (document.getElementById("detailDrawer").classList.remove("is-open"), document.body.style.overflow = ""));
+      document.getElementById("closeDetailBtn").addEventListener("click", closeDetail);
+      document.getElementById("detailVoteBtn").addEventListener("click", () => toggleVote(item.id));
+      document.getElementById("detailLikeBtn").addEventListener("click", () => toggleLike(item.id));
+      document.getElementById("detailShareBtn").addEventListener("click", () => {
+        const shareText = `${item.title} — ${item.area}, ${item.district} (#${item.id})`;
+        if (navigator.share) {
+          navigator.share({ title: item.title, text: shareText, url: window.location.href }).catch(() => {});
+        } else if (navigator.clipboard) {
+          navigator.clipboard.writeText(`${shareText} ${window.location.href}`).then(() => {
+            document.getElementById("detailShareLabel").textContent = "কপি হয়েছে!";
+            setTimeout(() => { const el = document.getElementById("detailShareLabel"); if (el) el.textContent = "শেয়ার"; }, 1800);
+          }).catch(() => {});
+        }
+      });
       const dDel = document.getElementById("drawerDeleteBtn");
       if (dDel) dDel.addEventListener("click", () => deleteIssue(item.id));
       document.getElementById("commentForm").addEventListener("submit", e => {
         e.preventDefault();
         const t = document.getElementById("commentInput").value.trim();
+        const author = (document.getElementById("commentAuthor").value.trim() || "সচেতন নাগরিক");
         if (!t) return;
         item.comments = item.comments || [];
-        item.comments.push({ author: "সচেতন নাগরিক", text: t });
+        item.comments.push({ author, text: t });
         safeSave(STORAGE_KEY, issues);
         const api = getApiUrl();
-        if (api) fetch(api, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ action: "update", item }) }).catch(() => {});
-        openDetail(id);
+        if (api) fetch(api, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ action: "interact", item }) }).catch(() => {});
+        renderHeroWidget();
+        renderFeed();
+        openDetail(id, true);
       });
-      document.getElementById("detailDrawer").classList.add("is-open"); document.body.style.overflow = "hidden";
+      document.getElementById("detailDrawer").classList.add("is-open");
+      document.body.style.overflow = "hidden";
+      if (focusComment) {
+        setTimeout(() => {
+          const inp = document.getElementById("commentInput");
+          if (inp) { inp.scrollIntoView({ behavior: "smooth", block: "center" }); inp.focus(); }
+        }, 120);
+      }
     }
 
     function init() {
@@ -2269,10 +2448,10 @@ color: var(--ink); place-items: center; cursor: pointer;
 
       // Detail drawer close
       document.getElementById("detailDrawer").addEventListener("click", e => {
-        if (e.target === e.currentTarget) e.currentTarget.classList.remove("is-open");
+        if (e.target === e.currentTarget) closeDetail();
       });
       window.addEventListener("keydown", e => {
-        if (e.key === "Escape") (document.getElementById("detailDrawer").classList.remove("is-open"), document.body.style.overflow = "");
+        if (e.key === "Escape") closeDetail();
       });
 
       // Apply admin notice banner if enabled
