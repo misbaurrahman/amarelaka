@@ -475,7 +475,7 @@
         <button type="button" class="side-btn" id="lockBtn" style="background:rgba(255,255,255,0.06);">
           <span class="side-btn__left">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <span>সেশন লক করুন</span>
+            <span>লগআউট ও লক</span>
           </span>
         </button>
       </div>
@@ -769,15 +769,23 @@
     </div>
   </div>
 
-  <!-- Admin Session Lock Overlay (PIN: 1971) -->
-  <div class="lock-screen" id="lockScreen">
-    <div class="lock-card">
+  <!-- Server-Verified Admin Login Overlay (Password stored safely in Google Apps Script) -->
+  <div class="lock-screen is-open" id="lockScreen" role="dialog" aria-modal="true" aria-label="অ্যাডমিন লগইন">
+    <form class="lock-card" id="loginForm">
       <div class="brand__mark" style="margin-inline:auto;">আ</div>
-      <h3>অ্যাডমিন প্যানেল লক করা আছে</h3>
-      <p style="font-size:13.5px; color:#a3c4b7;">আনলক করতে অ্যাডমিন পিন দিন (ডিফল্ট পিন: <span class="mono">1971</span>)</p>
-      <input type="password" id="pinInput" class="control" placeholder="পিন লিখুন..." style="text-align:center; letter-spacing:4px;" />
-      <button type="button" class="btn btn--primary" id="unlockBtn" style="width:100%;">আনলক করুন</button>
-    </div>
+      <h3 style="font-size:21px;">আমার এলাকা — অ্যাডমিন লগইন</h3>
+      <p style="font-size:13.5px; color:#a3c4b7; line-height:1.5;">
+        অ্যাডমিন প্যানেল ওয়েবসাইটের সকল পোস্ট নিয়ন্ত্রণ করে। প্রবেশ করতে আপনার সার্ভার পাসওয়ার্ড দিন।
+      </p>
+      <div style="position:relative;">
+        <input type="password" id="pinInput" class="control" required autocomplete="current-password" placeholder="অ্যাডমিন পাসওয়ার্ড লিখুন..." style="padding-right:44px; text-align:left;" />
+        <button type="button" id="togglePassBtn" aria-label="পাসওয়ার্ড দেখুন" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:0; color:var(--muted); cursor:pointer; padding:6px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+      <p id="loginErr" style="font-size:13px; color:#ff8a96; min-height:1.3em;"></p>
+      <button type="submit" class="btn btn--primary" id="unlockBtn" style="width:100%;">লগইন করুন</button>
+    </form>
   </div>
 
   <div class="toast" id="toast" role="status"></div>
@@ -826,23 +834,41 @@
     let issues = (JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || structuredClone(SEED_ISSUES)).map(i => ({ approved: true, ...i }));
     const getApiUrl = () => (CLOUD_API_URL || settings.cloudApiUrl || "").trim();
 
+    const AUTH_SESSION_KEY = "amar_elaka_admin_pass_v1";
+    let adminPass = sessionStorage.getItem(AUTH_SESSION_KEY) || "";
+
     function pushCloudAction(payload) {
       const api = getApiUrl();
-      if (!api) return;
-      fetch(api, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(payload) }).catch(() => {});
+      if (!api || !adminPass) return;
+      fetch(api, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(Object.assign({ pass: adminPass }, payload))
+      }).catch(() => {});
     }
 
     async function pullFromCloud(showMsg = false) {
       const api = getApiUrl();
       if (!api) { if (showMsg) showToast("প্রথমে সেটিংসে Google Apps Script URL যুক্ত করুন"); return; }
+      if (!adminPass) return;
       try {
-        const res = await fetch(`${api}?action=list_all`);
+        const res = await fetch(`${api}?action=list_all&pass=${encodeURIComponent(adminPass)}`);
         const data = await res.json();
+        if (data.error === "unauthorized") {
+          sessionStorage.removeItem(AUTH_SESSION_KEY);
+          adminPass = "";
+          document.getElementById("lockScreen").classList.add("is-open");
+          document.getElementById("loginErr").textContent = "সেশন মেয়াদোত্তীর্ণ — আবার লগইন করুন।";
+          return;
+        }
         if (Array.isArray(data.issues) && data.issues.length) {
           issues = data.issues.map(i => ({ approved: true, ...i }));
           localStorage.setItem(STORAGE_KEY, JSON.stringify(issues));
           renderAll();
           if (showMsg) showToast("ক্লাউড থেকে সর্বশেষ অভিযোগ লোড হয়েছে");
+        } else if (showMsg) {
+          showToast("ক্লাউড সিঙ্ক সম্পন্ন হয়েছে");
         }
       } catch {
         if (showMsg) showToast("ক্লাউড সিঙ্ক করা যায়নি — URL যাচাই করুন");
@@ -1219,7 +1245,6 @@
       document.getElementById("setNoticeOn").checked = settings.noticeOn;
       document.getElementById("setNoticeText").value = settings.noticeText || "";
       document.getElementById("setCloudUrl").value = settings.cloudApiUrl || CLOUD_API_URL;
-      pullFromCloud(false);
 
       renderAll();
 
@@ -1390,17 +1415,58 @@
         showToast("ডিফল্ট ডাটা রিস্টোর হয়েছে");
       });
 
-      // Session Lock (PIN: 1971)
-      document.getElementById("lockBtn").addEventListener("click", () => {
-        document.getElementById("pinInput").value = "";
-        document.getElementById("lockScreen").classList.add("is-open");
+      // Server-Verified Admin Login & Session Lock
+      const lockScreen = document.getElementById("lockScreen");
+      const pinInput = document.getElementById("pinInput");
+      const loginErr = document.getElementById("loginErr");
+      const unlockBtn = document.getElementById("unlockBtn");
+
+      if (adminPass) {
+        lockScreen.classList.remove("is-open");
+        pullFromCloud(false);
+      }
+
+      document.getElementById("togglePassBtn").addEventListener("click", () => {
+        pinInput.type = pinInput.type === "password" ? "text" : "password";
       });
-      document.getElementById("unlockBtn").addEventListener("click", () => {
-        if (document.getElementById("pinInput").value.trim() === "1971") {
-          document.getElementById("lockScreen").classList.remove("is-open");
-          showToast("অ্যাডমিন সেশন আনলক হয়েছে");
-        } else {
-          showToast("ভুল পিন — ডিফল্ট পিন 1971");
+
+      document.getElementById("lockBtn").addEventListener("click", () => {
+        sessionStorage.removeItem(AUTH_SESSION_KEY);
+        adminPass = "";
+        pinInput.value = "";
+        loginErr.textContent = "";
+        lockScreen.classList.add("is-open");
+        pinInput.focus();
+      });
+
+      document.getElementById("loginForm").addEventListener("submit", async e => {
+        e.preventDefault();
+        const entered = pinInput.value.trim();
+        if (!entered) return;
+        const api = getApiUrl();
+        loginErr.textContent = "";
+        unlockBtn.disabled = true;
+        unlockBtn.textContent = "যাচাই হচ্ছে...";
+
+        try {
+          const res = await fetch(`${api}?action=login&pass=${encodeURIComponent(entered)}`);
+          const data = await res.json();
+          if (data && data.ok === true) {
+            adminPass = entered;
+            sessionStorage.setItem(AUTH_SESSION_KEY, entered);
+            lockScreen.classList.remove("is-open");
+            showToast("সফলভাবে অ্যাডমিন লগইন হয়েছে");
+            pullFromCloud(false);
+          } else if (data && data.error === "unauthorized") {
+            loginErr.textContent = "ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড দিন।";
+          } else {
+            loginErr.textContent = "Apps Script-এ আপডেটেড লগইন কোড Deploy করা নেই।";
+          }
+        } catch {
+          loginErr.textContent = "সার্ভারে সংযোগ পাওয়া যায়নি — ইন্টারনেট বা Web App URL যাচাই করুন।";
+        } finally {
+          unlockBtn.disabled = false;
+          unlockBtn.textContent = "লগইন করুন";
         }
       });
 
