@@ -834,7 +834,13 @@
 
     const safeParse = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } };
     const safeSave = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-    let issues = (safeParse(STORAGE_KEY, null) || structuredClone(SEED_ISSUES)).map(i => ({ approved: true, ...i }));
+    function mergeWithSeeds(list) {
+      const live = Array.isArray(list) ? list.map(i => ({ approved: true, ...i })) : [];
+      const liveIds = new Set(live.map(i => i.id));
+      const seeds = structuredClone(SEED_ISSUES).filter(s => !liveIds.has(s.id)).map(s => ({ approved: true, ...s }));
+      return [...live, ...seeds];
+    }
+    let issues = mergeWithSeeds(safeParse(STORAGE_KEY, null));
     const getApiUrl = () => (CLOUD_API_URL || settings.cloudApiUrl || "").trim();
 
     const AUTH_SESSION_KEY = "amar_elaka_admin_pass_v1";
@@ -865,8 +871,8 @@
           document.getElementById("loginErr").textContent = "সেশন মেয়াদোত্তীর্ণ — আবার লগইন করুন।";
           return;
         }
-        if (Array.isArray(data.issues) && data.issues.length) {
-          issues = data.issues.map(i => ({ approved: true, ...i }));
+        if (Array.isArray(data.issues)) {
+          issues = mergeWithSeeds(data.issues);
           safeSave(STORAGE_KEY, issues);
           renderAll();
           if (showMsg) showToast("ক্লাউড থেকে সর্বশেষ অভিযোগ লোড হয়েছে");
@@ -1483,7 +1489,7 @@
       // Live cross-tab sync with amar-elaka.html
       window.addEventListener("storage", e => {
         if (e.key === STORAGE_KEY) {
-          issues = (safeParse(STORAGE_KEY, null) || structuredClone(SEED_ISSUES)).map(i => ({ approved: true, ...i }));
+          issues = mergeWithSeeds(safeParse(STORAGE_KEY, null));
           renderAll();
         }
       });
