@@ -1996,7 +1996,13 @@ color: var(--ink); place-items: center; cursor: pointer;
     const safeParse = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } };
     const safeSave = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
     let settings = Object.assign({ allowPost: true, autoVerify: false, noticeOn: false, noticeText: "", cloudApiUrl: "" }, safeParse(SETTINGS_KEY, {}));
-    let issues = (safeParse(STORAGE_KEY, null) || SEED_ISSUES).map(i => ({ approved: true, ...i }));
+    function mergeWithSeeds(list) {
+      const live = Array.isArray(list) ? list.map(i => ({ approved: true, ...i })) : [];
+      const liveIds = new Set(live.map(i => i.id));
+      const seeds = SEED_ISSUES.filter(s => !liveIds.has(s.id)).map(s => ({ approved: true, ...s }));
+      return [...live, ...seeds];
+    }
+    let issues = mergeWithSeeds(safeParse(STORAGE_KEY, null));
     let userVotes = new Set(safeParse(VOTES_KEY, []));
     const LIKES_KEY = "amar_elaka_user_likes_v1";
     let userLikes = new Set(safeParse(LIKES_KEY, []));
@@ -2497,7 +2503,7 @@ color: var(--ink); place-items: center; cursor: pointer;
             .then(data => {
               clearTimeout(t);
               if (data && Array.isArray(data.issues) && data.issues.length) {
-                issues = data.issues.map(i => ({ approved: true, ...i }));
+                issues = mergeWithSeeds(data.issues);
                 document.getElementById("heroCount").textContent = toBn(1248 + Math.max(0, getPublicIssues().length - SEED_ISSUES.length));
                 renderHeroWidget(); renderVectorShowcase(); renderFeed(); renderDivisionRows();
               }
@@ -2513,7 +2519,7 @@ color: var(--ink); place-items: center; cursor: pointer;
           renderFeed();
         }
         if (ev.key === STORAGE_KEY) {
-          issues = (safeParse(STORAGE_KEY, null) || SEED_ISSUES).map(i => ({ approved: true, ...i }));
+          issues = mergeWithSeeds(safeParse(STORAGE_KEY, null));
           document.getElementById("heroCount").textContent = toBn(1248 + Math.max(0, getPublicIssues().length - SEED_ISSUES.length));
           renderHeroWidget(); renderVectorShowcase(); renderFeed(); renderDivisionRows();
         }
