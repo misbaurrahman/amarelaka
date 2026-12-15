@@ -715,6 +715,8 @@
     const VOTES_KEY = "amar_elaka_user_votes_v2";
     const SETTINGS_KEY = "amar_elaka_settings_v2";
     const MY_IDS_KEY = "amar_elaka_my_reports_v1";
+    const MY_TOKENS_KEY = "amar_elaka_my_tokens_v1";
+    const makeDeleteToken = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("tk_" + Math.random().toString(36).slice(2) + Date.now().toString(36));
 
     const safeParse = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } };
     const safeSave = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -725,6 +727,7 @@
     let settings = Object.assign({ allowPost: true, autoVerify: false, noticeOn: false, noticeText: "", cloudApiUrl: "" }, safeParse(SETTINGS_KEY, {}));
     let issues = safeParse(STORAGE_KEY, []) || [];
     let myIds = new Set(safeParse(MY_IDS_KEY, []));
+    let myTokens = safeParse(MY_TOKENS_KEY, {}) || {};
     const getApiUrl = () => (CLOUD_API_URL || settings.cloudApiUrl || "").trim();
 
     function resolveDepartment(cat, div, dist) {
@@ -782,10 +785,22 @@
         btn.addEventListener("click", () => {
           const id = btn.dataset.delId;
           if (!confirm("আপনি কি এই রিপোর্টটি মুছে ফেলতে চান?")) return;
+          const token = myTokens[id] || "";
           issues = issues.filter(i => i.id !== id);
           myIds.delete(id);
+          delete myTokens[id];
           safeSave(STORAGE_KEY, issues);
           safeSave(MY_IDS_KEY, [...myIds]);
+          safeSave(MY_TOKENS_KEY, myTokens);
+          const api = getApiUrl();
+          if (api && token) {
+            fetch(api, {
+              method: "POST",
+              mode: "no-cors",
+              headers: { "Content-Type": "text/plain" },
+              body: JSON.stringify({ action: "delete", id, deleteToken: token })
+            }).catch(() => {});
+          }
           renderMyReports();
         });
       });
@@ -942,7 +957,8 @@
           date: "এইমাত্র",
           department: resolveDepartment(cat, div, dist),
           image: imgData,
-          comments: []
+          comments: [],
+          deleteToken: makeDeleteToken()
         };
 
         // Reload latest issues from localStorage before prepending
@@ -951,10 +967,12 @@
         const votes = new Set(safeParse(VOTES_KEY, []));
         votes.add(item.id);
         myIds.add(item.id);
+        myTokens[item.id] = item.deleteToken;
 
         safeSave(STORAGE_KEY, issues);
         safeSave(VOTES_KEY, [...votes]);
         safeSave(MY_IDS_KEY, [...myIds]);
+        safeSave(MY_TOKENS_KEY, myTokens);
 
         const api = getApiUrl();
         if (api) {
